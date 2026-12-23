@@ -1,4 +1,5 @@
-"""KernelRidgeBackend supports SquaredLoss only; non-quadratic losses raise."""
+"""KernelRidgeBackend supports the losses with a canonical link (SquaredLoss,
+KLLoss, BernoulliLoss); BoundedSquaredLoss raises."""
 
 from __future__ import annotations
 
@@ -8,7 +9,6 @@ import pytest
 from rieszreg import (
     ATE,
     BoundedSquaredLoss,
-    KLLoss,
     SquaredLoss,
     TSM,
 )
@@ -16,20 +16,16 @@ from rieszreg import (
 from krrr import KernelRieszRegressor
 
 
-@pytest.mark.parametrize(
-    "unsupported_loss",
-    [KLLoss(), BoundedSquaredLoss(lo=-1.0, hi=10.0)],
-)
-def test_unsupported_losses_raise_at_fit(binary_ate_data, unsupported_loss):
-    """Fitting with a non-squared loss raises NotImplementedError."""
+def test_non_canonical_link_raises_at_fit(binary_ate_data):
+    """BoundedSquaredLoss's link isn't canonical: fit raises NotImplementedError."""
     df, _, _ = binary_ate_data
     krr = KernelRieszRegressor(
         estimand=TSM(level=1),
-        loss=unsupported_loss,
+        loss=BoundedSquaredLoss(lo=-1.0, hi=10.0),
         lambda_grid=np.logspace(-3, 0, 4),
         validation_fraction=0.25,
     )
-    with pytest.raises(NotImplementedError, match="SquaredLoss"):
+    with pytest.raises(NotImplementedError, match="canonical link"):
         krr.fit(df)
 
 

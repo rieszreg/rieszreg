@@ -13,6 +13,10 @@ Pick a solver by:
     "rff"         — Random Fourier features (primal). n_aug arbitrary,
                     shift-invariant kernel only.
     "auto"        — "direct" for n_aug ≤ 3000, else "nystrom_cg".
+
+That system is for `SquaredLoss`. Other losses with a canonical link
+(`KLLoss`, `BernoulliLoss`) go through the Newton variants of the same three
+solvers in `newton.py`, which solve one such weighted system per Newton step.
 """
 
 from __future__ import annotations
@@ -107,8 +111,22 @@ class OBlockSystem:
 _SQUARED = SquaredLoss()
 
 
-def get_solver(name: str):
-    """Return the solver function for a name."""
+def get_solver(name: str, *, newton: bool = False):
+    """Return the solver function for a name.
+
+    ``newton=True`` returns the Newton variant (see `newton.py`), for losses
+    with a canonical link other than `SquaredLoss`; it takes ``loss`` and
+    ``base_score`` keyword arguments.
+    """
+    if newton:
+        from functools import partial
+
+        from .newton import solve_newton_dual, solve_newton_rff
+        if name in ("direct", "nystrom_cg"):
+            return partial(solve_newton_dual, inner=name)
+        if name == "rff":
+            return solve_newton_rff
+        raise ValueError(f"Unknown solver: {name!r}")
     if name == "direct":
         from .direct import solve_direct
         return solve_direct

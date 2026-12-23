@@ -6,7 +6,7 @@ Implements [Singh, *Kernel Ridge Riesz Representers* (arXiv:2102.11076)](https:/
 
 ## Status
 
-v0.0.1 — feature-complete for single-stage Riesz regression. **sklearn-compatible** `KernelRieszRegressor` (composes with `GridSearchCV`, `cross_val_predict`, `clone`, `Pipeline`), six built-in estimand factories (re-exported from rieszreg), eight kernels with algebra (`+`, `*`, `Tensor`), four solvers, R6 wrapper. Numerical parity with the [dml-tmle](https://github.com/alejandroschuler/dml-tmle) R reference at 1e-8.
+v0.0.1 — feature-complete for single-stage Riesz regression. **sklearn-compatible** `KernelRieszRegressor` (composes with `GridSearchCV`, `cross_val_predict`, `clone`, `Pipeline`), six built-in estimand factories (re-exported from rieszreg), eight kernels with algebra (`+`, `*`, `Tensor`), four solvers, `SquaredLoss`, `KLLoss` and `BernoulliLoss`, R6 wrapper. Numerical parity with the [dml-tmle](https://github.com/alejandroschuler/dml-tmle) R reference at 1e-8.
 
 ## Why
 
@@ -114,6 +114,20 @@ The kernel is fit on the augmented training points before any Gram evaluation, s
 
 The solver consumes the augmented dataset directly; you never deal with kernel matrices yourself.
 
+The costs above are for `SquaredLoss`. Under `KLLoss` and `BernoulliLoss` each solver runs a few Newton steps per λ, each a weighted solve of the same size (see Losses below).
+
+## Losses
+
+`SquaredLoss` (the default), `KLLoss` and `BernoulliLoss`. `SquaredLoss` is solved in closed form. `KLLoss` and `BernoulliLoss` have canonical links, so their counterfactual rows keep closed-form coefficients and only the observed rows are fit by Newton iteration, with a line search. λ means the same thing under every loss: the fit minimizes the mean Riesz loss plus λ‖f‖², with α = g(b + f).
+
+```python
+from krrr import KernelRieszRegressor, TSM, KLLoss
+
+krr = KernelRieszRegressor(estimand=TSM(level=1), loss=KLLoss()).fit(df)
+```
+
+`BoundedSquaredLoss` raises at fit: its link isn't canonical. `fit` warns, and `diagnose()` reports, if the Newton iteration hasn't converged at the selected λ.
+
 ## Tuning with `GridSearchCV`
 
 `KernelRieszRegressor` is a `BaseEstimator`, so it composes with `sklearn.model_selection`:
@@ -170,7 +184,7 @@ The R6 wrapper exposes the same method with column names `"lambda=1e-03"`, etc.
 print(krr.diagnose(df).summary())
 ```
 
-The base `Diagnostics` (RMS magnitude, |α| quantiles, extreme-row count, Riesz loss on the rows you pass) is shared via rieszreg. `krr.diagnose(df)` adds KRR-specific extras: chosen λ, support size, and, for `solver="direct"`, the effective degrees of freedom and condition number of the training-time kernel system.
+The base `Diagnostics` (RMS magnitude, |α| quantiles, extreme-row count, Riesz loss on the rows you pass) is shared via rieszreg. `krr.diagnose(df)` adds KRR-specific extras: chosen λ, support size, and, for `solver="direct"` under `SquaredLoss`, the effective degrees of freedom and condition number of the training-time kernel system.
 
 ## Save and load
 
@@ -216,7 +230,7 @@ Includes a numerical-parity test against the dml-tmle krrr.R reference at 1e-8.
 
 ## On the roadmap
 
-- **`KLLoss` / `BernoulliLoss` / `BoundedSquaredLoss`** — Newton iteration on the kernel system. v0.2.
+- **`BoundedSquaredLoss`** — its link isn't canonical, so the counterfactual rows lose their closed form; needs a Newton iteration over all augmented rows.
 - **KeOps lazy kernel ops** — so `nystrom_cg` no longer materializes the o-block Gram matrix, whose O(n_o²) memory limits it today.
 - **Marginal-likelihood bandwidth selection** — Gaussian-process interpretation; differentiable.
 - **Benchmarks at n = 10⁵, 10⁶** — solver tier comparisons; documented speed-vs-accuracy curves.
