@@ -138,9 +138,25 @@ For consistency theory, λ should scale $O(1/n)$. Cross-fitting users should re-
 
 ## Loss support
 
-`KernelRidgeBackend` currently supports `SquaredLoss` only — non-quadratic losses (`KLLoss`, `BernoulliLoss`, `BoundedSquaredLoss`) require Newton iteration on the kernel system, planned for v0.2. Pass an unsupported loss and the backend raises at fit time with a clear error.
+`KernelRidgeBackend` fits `SquaredLoss`, `KLLoss` and `BernoulliLoss`. Every loss solves the same problem: α = g(b + f), where f minimizes the mean Riesz loss plus λ‖f‖², so λ means the same thing under each loss.
 
-For non-quadratic losses today, use the [boosting backend](boosting.qmd).
+- **`SquaredLoss`** is solved in closed form, one linear system per λ. With `solver="direct"` one eigendecomposition serves the whole λ path.
+- **`KLLoss` and `BernoulliLoss`** are solved by Newton iteration on the same kernel system. Their links are canonical: $h'(g(\eta))$ is affine in $\eta$, so the counterfactual rows enter the loss linearly and keep their closed-form coefficients, and only the observed rows are iterated. Each Newton step solves a weighted version of the squared-loss system, with a line search to guard it, and each λ starts from the solution at the next larger λ. A fit takes a few steps per λ and costs several times a `SquaredLoss` fit with the same solver. Under `solver="rff"` each step forms a weighted D × D Gram matrix at O(n D²), which the squared-loss fit forms once for the whole path.
+- **`BoundedSquaredLoss`** raises at fit time. Its scaled-sigmoid link isn't canonical, so the counterfactual rows enter nonlinearly and lose their closed form. Use the [boosting backend](boosting.qmd), a forest or the [neural backend](neural.qmd) for it.
+
+```python
+from krrr import KernelRieszRegressor, TSM, KLLoss
+
+krr = KernelRieszRegressor(estimand=TSM(level=1), loss=KLLoss()).fit(df)
+```
+
+```r
+krr <- KernelRieszRegressor$new(estimand = TSM(level = 1), loss = KLLoss())$fit(df)
+```
+
+If the Newton iteration hasn't converged at the selected λ, `fit` warns and `diagnose()` reports it. Effective degrees of freedom and condition number are reported for `SquaredLoss` with `solver="direct"` only.
+
+Under `KLLoss`, α̂ = $e^{\eta}$ grows fast wherever η extrapolates. At small λ, a covariate value far from every treated training row can get α̂ in the thousands, while α̂ on the training rows stays moderate, so the validation loss doesn't catch it. Check α̂ at the points you predict on, or use a larger λ, when propensities get close to 0. The [Losses](../losses.qmd) page has more on choosing a loss.
 
 ## Reference parity
 

@@ -214,7 +214,7 @@ This is the contract every implementation package must meet. Section structure f
 ### 1.2 Losses
 - **[from rieszreg]** Import the `Loss` base class and the built-in losses (`SquaredLoss`, `KLLoss`, `BernoulliLoss`, `BoundedSquaredLoss`). Reference: [losses.py](rieszboost/python/rieszboost/losses.py).
 - **[design rule]** New Bregman losses contribute to `rieszreg.losses`, not to your package. The learner package's job is to consume `Loss` instances, not to define them.
-- **[your package]** Document which losses your backend supports (e.g., krrr's `KernelRidgeBackend` is `SquaredLoss`-only today). Validate at construction time and raise a clear error if an unsupported loss is passed.
+- **[your package]** Document which losses your backend supports (e.g., krrr's `KernelRidgeBackend` fits only losses with a canonical link, so not `BoundedSquaredLoss`). Validate at construction time and raise a clear error if an unsupported loss is passed.
 
 ### 1.3 Identification / debiasing
 - **[from rieszreg]** `LinearForm` tracer ([tracer.py](rieszboost/python/rieszboost/tracer.py)), the `Estimand.augment(features, ys=None)` method, and `AugmentedDataset` ([augmentation.py](rieszboost/python/rieszboost/augmentation.py)) are inherited. Do not reimplement.

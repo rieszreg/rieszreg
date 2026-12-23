@@ -13,6 +13,7 @@ root, e.g.:
 | `ate_quickstart.py` | `ATE` | binary treatment, logistic propensity |
 | `att_quickstart.py` | `ATT` (partial) | binary treatment, logistic propensity |
 | `tsm_quickstart.py` | `TSM(level=1)` | binary treatment, logistic propensity |
+| `tsm_kl_quickstart.py` | `TSM(level=1)` under `KLLoss` vs `SquaredLoss` | binary treatment, logistic propensity |
 | `additive_shift_quickstart.py` | `AdditiveShift(δ=0.2)` | continuous treatment |
 | `local_shift_quickstart.py` | `LocalShift(δ=0.2, threshold=0.5)` (partial) | continuous treatment |
 

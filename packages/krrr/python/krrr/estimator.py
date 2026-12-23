@@ -43,7 +43,9 @@ class KernelRieszRegressor(RieszEstimator):
     solver : {"auto", "direct", "nystrom_cg", "rff"}, default="auto"
         "auto" picks "direct" for n_aug ≤ 3000, otherwise "nystrom_cg".
     loss : rieszreg.Loss, default=SquaredLoss()
-        Currently only SquaredLoss is supported in the kernel backend.
+        SquaredLoss (closed form), KLLoss or BernoulliLoss (Newton iteration).
+        Losses whose link isn't canonical, such as BoundedSquaredLoss, raise
+        at fit.
     n_landmarks : int or None
         Nyström landmarks (for "nystrom_cg").
     n_features : int, default=1024

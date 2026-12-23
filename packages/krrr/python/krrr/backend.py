@@ -4,11 +4,16 @@ Consumes the `AugmentedDataset` produced by `Estimand.augment` and
 returns a `FitResult` whose `predictor` is a `KernelPredictor`. Iterates over
 `lambda_grid` and picks the best λ either by validation Riesz loss
 (`aug_valid` provided) or the largest λ (no validation set).
+
+`SquaredLoss` is solved in closed form. Other losses with a canonical link
+(`KLLoss`, `BernoulliLoss`) are solved by Newton iteration on the same kernel
+system; see `solvers/newton.py`.
 """
 
 from __future__ import annotations
 
 import copy
+import warnings
 from dataclasses import dataclass, field, replace
 from typing import Any, Sequence
 
@@ -22,6 +27,7 @@ from rieszreg.losses import Loss, SquaredLoss
 from .kernels import Gaussian, Kernel
 from .predictor import KernelPredictor
 from .solvers import auto_choose, get_solver
+from .solvers.newton import counterfactual_slope
 
 DEFAULT_LAMBDA_GRID = tuple(10.0 ** np.linspace(-4, 0, 21))
 
@@ -29,6 +35,10 @@ DEFAULT_LAMBDA_GRID = tuple(10.0 ** np.linspace(-4, 0, 21))
 @dataclass(repr=False)
 class KernelRidgeBackend(BaseEstimator):
     """Kernel ridge regression backend for the rieszreg framework.
+
+    Supports `SquaredLoss` (closed form) and the other losses with a canonical
+    link, `KLLoss` and `BernoulliLoss` (Newton iteration). `BoundedSquaredLoss`
+    raises.
 
     Parameters
     ----------
@@ -71,11 +81,16 @@ class KernelRidgeBackend(BaseEstimator):
         base_score: float,
         random_state: int,
     ) -> FitResult:
-        if not isinstance(loss, SquaredLoss):
+        newton = not isinstance(loss, SquaredLoss)
+        if newton and counterfactual_slope(loss) is None:
+            name = type(loss).__name__
             raise NotImplementedError(
-                f"KernelRidgeBackend currently supports SquaredLoss only "
-                f"(got {type(loss).__name__}). KLLoss requires Newton iteration "
-                "on the kernel system; planned for a future release."
+                f"KernelRidgeBackend supports SquaredLoss, KLLoss and "
+                f"BernoulliLoss, the losses with a canonical link (got {name}). "
+                f"{name}'s link isn't canonical, so the counterfactual rows "
+                "enter the loss nonlinearly and the kernel system has no "
+                "closed form for them. The boosting, forest and neural "
+                "backends support it."
             )
         # The solvers split the training rows into D = 1 and D = 0 blocks.
         if not np.isin(aug_train.is_original, (0, 1)).all():
@@ -84,13 +99,14 @@ class KernelRidgeBackend(BaseEstimator):
                 "augmented training row."
             )
 
-        # Fold base_score (initial α = b) into the targets: with α = b + f,
-        # D(b+f)² + 2C(b+f) = D f² + 2(C + D b) f + (D b² + 2 C b), so the
-        # kernel part f solves the same problem with C → C + D b. The dropped
-        # constant, the validation loss of α ≡ b, is added back to the
-        # reported validation losses.
+        # SquaredLoss: fold base_score (initial α = b) into the targets: with
+        # α = b + f, D(b+f)² + 2C(b+f) = D f² + 2(C + D b) f + (D b² + 2 C b),
+        # so the kernel part f solves the same problem with C → C + D b. The
+        # dropped constant, the validation loss of α ≡ b, is added back to the
+        # reported validation losses. The Newton solvers take b as an offset in
+        # η instead.
         val_offset = 0.0
-        if base_score != 0.0:
+        if base_score != 0.0 and not newton:
             aug_train = replace(
                 aug_train,
                 potential_deriv_coef=aug_train.potential_deriv_coef + aug_train.is_original * base_score,
@@ -104,6 +120,8 @@ class KernelRidgeBackend(BaseEstimator):
 
         solver_name = auto_choose(aug_train.features.shape[0]) if self.solver == "auto" else self.solver
         kwargs: dict[str, Any] = {"aug_valid": aug_valid}
+        if newton:
+            kwargs.update(loss=loss, base_score=base_score)
         if solver_name == "nystrom_cg":
             kwargs.update(
                 n_landmarks=self.n_landmarks,
@@ -117,7 +135,9 @@ class KernelRidgeBackend(BaseEstimator):
         # Resolve data-dependent bandwidths (e.g. "median") on a copy.
         kernel = copy.deepcopy(self.kernel).fit_data(aug_train.features)
         lambda_grid = tuple(float(lam) for lam in self.lambda_grid)
-        results, val_losses = get_solver(solver_name)(aug_train, kernel, list(lambda_grid), **kwargs)
+        results, val_losses = get_solver(solver_name, newton=newton)(
+            aug_train, kernel, list(lambda_grid), **kwargs
+        )
 
         if val_losses is not None:
             val_losses = val_losses + val_offset
@@ -127,6 +147,17 @@ class KernelRidgeBackend(BaseEstimator):
             # No validation data: the most regularized fit is the safest default.
             best_idx = int(np.argmax(lambda_grid))
             best_score = None
+
+        extra = results[best_idx].extra or {}
+        if extra.get("newton_converged") is False:
+            warnings.warn(
+                f"Newton iteration did not converge at the selected λ = "
+                f"{lambda_grid[best_idx]:.3g} (stopped after "
+                f"{extra['newton_iter']} steps). The fit may not minimize the "
+                "Riesz loss; try a larger λ.",
+                RuntimeWarning,
+                stacklevel=3,
+            )
 
         predictor = KernelPredictor(
             kernel=kernel,

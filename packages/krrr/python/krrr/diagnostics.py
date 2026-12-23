@@ -49,7 +49,8 @@ def diagnose_kernel(regressor, Z, **kwargs) -> KernelDiagnostics:
 
     Effective d.o.f. and condition number describe the training-time system
     (K̃_oo + n λ I) on the fitted support. They use the o-block spectrum the
-    "direct" solver keeps; for other solvers these fields are ``None``.
+    "direct" solver keeps under `SquaredLoss`; for other solvers and losses
+    these fields are ``None``.
     """
     base = diagnose(estimator=regressor, Z=Z, **kwargs)
 
@@ -76,6 +77,12 @@ def diagnose_kernel(regressor, Z, **kwargs) -> KernelDiagnostics:
             f"conjugate gradient did not converge at the selected λ (stopped "
             f"after {extra['cg_info']} iterations); raise cg_max_iter or "
             "cg_tol, or use a larger λ."
+        )
+
+    if extra.get("newton_converged") is False:
+        extra_warnings.append(
+            f"Newton iteration did not converge at the selected λ (stopped "
+            f"after {extra['newton_iter']} steps); try a larger λ."
         )
 
     return KernelDiagnostics(
